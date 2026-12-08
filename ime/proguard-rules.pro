@@ -1,0 +1,5 @@
+-keep class com.sun.jna.** { *; }
+-keep class org.vosk.** { *; }
+-dontwarn java.awt.**
+-keepclasseswithmembernames class * { native <methods>; }
+-keep class dev.kbd.ime.KeyboardService { *; }

@@ -1,0 +1,1 @@
+Распакуйте сюда содержимое vosk-model-small-ru-0.22 (am/ conf/ graph/ ivector/ README). См. README.md

@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">Офлайн-клавиатура</string>
+    <string name="ime_name">Офлайн-клавиатура</string>
+    <string name="subtype_ru">Русский</string>
+    <string name="subtype_en">English</string>
+</resources>
