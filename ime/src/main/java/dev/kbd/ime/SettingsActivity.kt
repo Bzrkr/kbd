@@ -18,13 +18,29 @@ import androidx.compose.foundation.verticalScroll
 import dev.kbd.asr.ModelManager
 import kotlin.concurrent.thread
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.isSystemInDarkTheme
+import dev.kbd.ime.ui.kbColors
 import androidx.compose.ui.unit.dp
 
 /** Мастер включения: 1) включить в настройках, 2) выбрать как активную, 3) выдать микрофон. */
 class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { Surface { Wizard() } } }
+        setContent {
+            val c = kbColors()   // палитра клавиатуры: настройки выглядят так же, как сама клавиатура
+            val dark = isSystemInDarkTheme()
+            val scheme = if (dark) darkColorScheme(
+                primary = c.accent, onPrimary = Color.White, background = c.bg, onBackground = c.text,
+                surface = c.bg, onSurface = c.text, surfaceVariant = c.key, onSurfaceVariant = c.hint,
+                secondaryContainer = c.special, onSecondaryContainer = c.text, outline = c.hint, outlineVariant = c.special,
+            ) else lightColorScheme(
+                primary = c.accent, onPrimary = Color.White, background = c.bg, onBackground = c.text,
+                surface = c.bg, onSurface = c.text, surfaceVariant = c.key, onSurfaceVariant = c.hint,
+                secondaryContainer = c.special, onSecondaryContainer = c.text, outline = c.hint, outlineVariant = c.special,
+            )
+            MaterialTheme(colorScheme = scheme) { Surface(color = c.bg) { Wizard() } }
+        }
     }
 
     @Composable private fun Wizard() = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -38,6 +54,8 @@ class SettingsActivity : ComponentActivity() {
         HorizontalDivider()
         CursorSpeedSection()
         HorizontalDivider()
+        MyWordsSection()
+        HorizontalDivider()
         VoiceModelSection()
     }
 
@@ -49,6 +67,37 @@ class SettingsActivity : ComponentActivity() {
         Text("Удерживайте значок курсора слева на пробеле и ведите пальцем. Чем меньше значение, тем точнее.", style = MaterialTheme.typography.bodySmall)
         Slider(value = v, onValueChange = { v = it }, onValueChangeFinished = { prefs.edit().putFloat("cursor_speed", v).apply() }, valueRange = 0.4f..2.0f)
         Text("Сейчас: ×" + "%.1f".format(v))
+    }
+
+    /** «Мои слова»: добавление и удаление собственных слов словаря (имена, жаргон, термины). Работает офлайн, правки применяются сразу. */
+    @Composable private fun MyWordsSection() {
+        var lang by remember { mutableStateOf("ru") }
+        var text by remember { mutableStateOf("") }
+        var error by remember { mutableStateOf<String?>(null) }
+        var words by remember { mutableStateOf(CustomWords.words(this@SettingsActivity, "ru")) }
+        fun refresh() { words = CustomWords.words(this@SettingsActivity, lang) }
+
+        Text("Мои слова", style = MaterialTheme.typography.titleMedium)
+        Text("Добавленные слова появляются в подсказках и распознаются свайпом. Данные хранятся только на устройстве.", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = lang == "ru", onClick = { lang = "ru"; refresh() }, label = { Text("Русский") })
+            FilterChip(selected = lang == "en", onClick = { lang = "en"; refresh() }, label = { Text("English") })
+        }
+        OutlinedTextField(
+            value = text, onValueChange = { text = it; error = null }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Новое слово") }, isError = error != null, supportingText = { error?.let { Text(it) } },
+        )
+        Button(enabled = text.isNotBlank(), onClick = {
+            error = CustomWords.add(this@SettingsActivity, lang, text)
+            if (error == null) { text = ""; refresh() }
+        }) { Text("Добавить в словарь") }
+        if (words.isEmpty()) Text("Своих слов пока нет.", style = MaterialTheme.typography.bodySmall)
+        words.forEach { w ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(w, Modifier.weight(1f))
+                TextButton(onClick = { CustomWords.remove(this@SettingsActivity, lang, w); refresh() }) { Text("Удалить") }
+            }
+        }
     }
 
     /** Открывает страницу в браузере: само приложение выхода в сеть не имеет. */

@@ -56,13 +56,19 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
 
         // Словари (по 40 тыс. слов) читаем офлайн в фоне: старт клавиатуры не ждёт файлов. Пока грузятся — подсказок нет, ввод работает.
         val dicts = java.util.concurrent.ConcurrentHashMap<Lang, Dictionary>()
-        scope.launch(Dispatchers.IO) {
-            Lang.values().forEach { l ->
-                val d = assets.open("dict/${l.dict}.txt").use(Dictionary::load)
-                assets.open("dict/phrases_${l.dict}.txt").use { d.loadPhrases(it) }
-                dicts[l] = d
+        // Повторно читаем словари при каждой правке «Моих слов» в настройках (первое чтение — при старте).
+        scope.launch {
+            CustomWords.version.collectLatest {
+                withContext(Dispatchers.IO) {
+                    Lang.values().forEach { l ->
+                        val base = assets.open("dict/${l.dict}.txt").use(Dictionary::load)
+                        val d = base.withExtra(CustomWords.entries(this@KeyboardService, l.dict))
+                        assets.open("dict/phrases_${l.dict}.txt").use { d.loadPhrases(it) }
+                        dicts[l] = d
+                    }
+                }
+                store.dispatch(KbIntent.InputChanged)   // подсказки появятся сразу после загрузки
             }
-            withContext(Dispatchers.Main) { store.dispatch(KbIntent.InputChanged) }   // подсказки появятся сразу после загрузки
         }
         clipboard = ClipboardRepository(this).also { it.start() }
         // Пользовательская модель автодополнения (слова + биграммы) — локальный файл, наружу не уходит

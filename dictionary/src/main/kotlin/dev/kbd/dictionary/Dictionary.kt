@@ -45,6 +45,10 @@ class Dictionary(entries: List<WordEntry>) {
         return this
     }
 
+    /** Копия словаря с дополнительными словами (например, добавленными пользователем). Фразы нужно загрузить заново. */
+    fun withExtra(extra: List<WordEntry>): Dictionary =
+        if (extra.isEmpty()) Dictionary(sorted) else Dictionary(sorted.filter { e -> extra.none { it.word == e.word } } + extra)
+
     /** Кандидаты для свайпа: слова, начинающиеся на [first] (уже отсортированы по частоте). */
     fun withFirstLetter(first: Char): List<WordEntry> = byFirst[first.lowercaseChar()].orEmpty()
 
