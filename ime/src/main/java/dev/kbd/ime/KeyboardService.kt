@@ -60,6 +60,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         scope.launch {
             CustomWords.version.collectLatest {
                 withContext(Dispatchers.IO) {
+                    VoiceFixes.reload(this@KeyboardService)   // свои слова изменились — обновляем и голосовые исправления
                     Lang.values().forEach { l ->
                         val base = assets.open("dict/${l.dict}.txt").use(Dictionary::load)
                         val d = base.withExtra(CustomWords.entries(this@KeyboardService, l.dict))
@@ -130,6 +131,25 @@ class KeyboardService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         if (opts and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0 && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED)
             ic.performEditorAction(action)           // «Поиск», «Отправить», «Далее»…
         else editor.sendKey(Keys.ENTER)
+    }
+
+    /**
+     * «Отправить» голосом. Порядок:
+     *  1) если у поля действие SEND/GO/SEARCH, вызываем его (это настоящая отправка или поиск);
+     *  2) иначе (DONE, NEXT, нет действия) шлём Ctrl+Enter: Telegram, Slack, веб-мессенджеры и многие чаты
+     *     отправляют сообщение по этому сочетанию. Действия DONE/NEXT не вызываем: они только прячут клавиатуру или уводят фокус.
+     * Приложения, которые не понимают Ctrl+Enter, вставят перенос строки или проигнорируют его.
+     */
+    override fun performSend() {
+        val ic: InputConnection = currentInputConnection ?: return
+        val action = (currentInputEditorInfo?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
+        if (action == EditorInfo.IME_ACTION_SEND || action == EditorInfo.IME_ACTION_GO || action == EditorInfo.IME_ACTION_SEARCH) {
+            ic.performEditorAction(action); return
+        }
+        val t = android.os.SystemClock.uptimeMillis()
+        val ctrl = android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_CTRL_LEFT_ON
+        ic.sendKeyEvent(android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER, 0, ctrl))
+        ic.sendKeyEvent(android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER, 0, ctrl))
     }
 
     override fun hasMicPermission() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

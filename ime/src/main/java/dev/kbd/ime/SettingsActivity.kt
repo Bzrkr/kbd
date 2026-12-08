@@ -56,6 +56,8 @@ class SettingsActivity : ComponentActivity() {
         HorizontalDivider()
         MyWordsSection()
         HorizontalDivider()
+        VoiceFixesSection()
+        HorizontalDivider()
         VoiceModelSection()
     }
 
@@ -92,12 +94,61 @@ class SettingsActivity : ComponentActivity() {
             if (error == null) { text = ""; refresh() }
         }) { Text("Добавить в словарь") }
         if (words.isEmpty()) Text("Своих слов пока нет.", style = MaterialTheme.typography.bodySmall)
-        words.forEach { w ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text(w, Modifier.weight(1f))
-                TextButton(onClick = { CustomWords.remove(this@SettingsActivity, lang, w); refresh() }) { Text("Удалить") }
+        if (words.size > 5) Text("Всего слов: ${words.size}. Список прокручивается.", style = MaterialTheme.typography.bodySmall)
+        ScrollableList {
+            words.forEach { w ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(w, Modifier.weight(1f))
+                    TextButton(onClick = { CustomWords.remove(this@SettingsActivity, lang, w); refresh() }) { Text("Удалить") }
+                }
             }
         }
+    }
+
+    /** Исправления голосового ввода: правила «как слышит → как писать» и подстановка своих слов. */
+    @Composable private fun VoiceFixesSection() {
+        var heard by remember { mutableStateOf("") }
+        var write by remember { mutableStateOf("") }
+        var error by remember { mutableStateOf<String?>(null) }
+        var rules by remember { mutableStateOf(VoiceFixes.rules(this@SettingsActivity)) }
+        var fuzzy by remember { mutableStateOf(VoiceFixes.fuzzy(this@SettingsActivity)) }
+
+        Text("Исправления голосового ввода", style = MaterialTheme.typography.titleMedium)
+        Text("Если модель слышит слово не так, как нужно, добавьте правило. Например: «дед лайн» заменить на «дедлайн». Работает офлайн.", style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(value = heard, onValueChange = { heard = it; error = null }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("Как слышит") })
+        OutlinedTextField(
+            value = write, onValueChange = { write = it; error = null }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Как писать") }, isError = error != null, supportingText = { error?.let { Text(it) } },
+        )
+        Button(enabled = heard.isNotBlank() && write.isNotBlank(), onClick = {
+            error = VoiceFixes.add(this@SettingsActivity, heard, write)
+            if (error == null) { heard = ""; write = ""; rules = VoiceFixes.rules(this@SettingsActivity) }
+        }) { Text("Добавить правило") }
+        if (rules.isEmpty()) Text("Правил пока нет.", style = MaterialTheme.typography.bodySmall)
+        if (rules.size > 5) Text("Всего правил: ${rules.size}. Список прокручивается.", style = MaterialTheme.typography.bodySmall)
+        ScrollableList {
+            rules.forEach { (h, w) ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("$h  →  $w", Modifier.weight(1f))
+                    TextButton(onClick = { VoiceFixes.remove(this@SettingsActivity, h); rules = VoiceFixes.rules(this@SettingsActivity) }) { Text("Удалить") }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Подставлять мои слова")
+                Text("Незнакомое слово, похожее на слово из раздела «Мои слова», заменяется на него. Приблизительно, возможны ошибки.", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(checked = fuzzy, onCheckedChange = { fuzzy = it; VoiceFixes.setFuzzy(this@SettingsActivity, it) })
+        }
+    }
+
+    /**
+     * Список с ограниченной высотой (около 5 строк): до этого размера растёт вместе с содержимым,
+     * дальше прокручивается внутри себя, поэтому сотня слов не растягивает весь экран.
+     */
+    @Composable private fun ScrollableList(content: @Composable ColumnScope.() -> Unit) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()), content = content)
     }
 
     /** Открывает страницу в браузере: само приложение выхода в сеть не имеет. */
@@ -136,6 +187,15 @@ class SettingsActivity : ComponentActivity() {
             Text(if (installed) "Заменить модель (zip)" else "Загрузить модель (zip)")
         }
         OutlinedButton(enabled = installed && !busy, onClick = { confirmDelete = true }) { Text("Удалить модель") }
+        val prefs = remember { getSharedPreferences("kbd", MODE_PRIVATE) }
+        var unloadMin by remember { mutableStateOf(prefs.getInt(dev.kbd.asr.PREF_UNLOAD_MIN, dev.kbd.asr.DEFAULT_UNLOAD_MIN).toFloat()) }
+        Text("Выгружать модель из памяти", style = MaterialTheme.typography.titleSmall)
+        Text("Модель занимает около 100–300 МБ памяти. Через указанное время без диктовки она выгружается, следующая диктовка начнётся на пару секунд позже.", style = MaterialTheme.typography.bodySmall)
+        Slider(
+            value = unloadMin, onValueChange = { unloadMin = it }, valueRange = 1f..10f, steps = 8,
+            onValueChangeFinished = { prefs.edit().putInt(dev.kbd.asr.PREF_UNLOAD_MIN, unloadMin.toInt()).apply() },
+        )
+        Text("Через ${unloadMin.toInt()} мин простоя")
         if (confirmDelete) AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Удалить модель?") }, text = { Text("Голосовой ввод перестанет работать, пока модель не будет установлена снова.") },

@@ -70,6 +70,8 @@ sealed interface Intent {
 interface ImeHost {
     val editor: EditorBridge
     fun performEnter()
+    /** Отправка сообщения голосом: действие поля («Отправить», «Поиск»…) даже там, где обычный Enter делает перенос строки. */
+    fun performSend()
     fun hasMicPermission(): Boolean
     fun requestMicPermission()
 }
@@ -149,7 +151,7 @@ class KeyboardStore(
                 if (a is AsrState.Listening || a == AsrState.LoadingModel) asr.stop() else if (host.hasMicPermission()) asr.start() else host.requestMicPermission()
             }
             Intent.VoiceClear -> voiceClear()
-            Intent.VoiceSend -> { host.performEnter(); voiceCount = 0 }
+            Intent.VoiceSend -> { host.performSend(); voiceCount = 0 }
             is Intent.CursorPanel -> _state.update { it.copy(cursorOpen = i.open) }
             Intent.Enter -> host.performEnter()
             Intent.ShiftTap -> _state.update { it.copy(shift = when (it.shift) { Shift.OFF -> Shift.ONCE; Shift.ONCE -> Shift.CAPS; Shift.CAPS -> Shift.OFF }) }
@@ -287,12 +289,12 @@ class KeyboardStore(
             when (raw.trim().lowercase().trimEnd('.', '!', '?', ',')) {
                 "стоп" -> return setVoice(false)
                 "очистить" -> return voiceClear()
-                "отправить" -> { host.performEnter(); voiceCount = 0; return }
+                "отправить" -> { host.performSend(); voiceCount = 0; return }
             }
         }
         val last = host.editor.textBeforeCursor(1).lastOrNull()
         val lead = if (last != null && !last.isWhitespace() && last !in "([{«\"'„“-—/@#") " " else ""
-        val out = lead + raw
+        val out = lead + dev.kbd.ime.VoiceFixes.corrector.apply(raw)   // правила замены и свои слова из настроек
         host.editor.commitText(out)
         if (_state.value.voiceOpen) voiceCount += out.codePointCount(0, out.length)
         refreshSuggestions()
